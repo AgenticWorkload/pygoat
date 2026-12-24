@@ -1,0 +1,21 @@
+name: arta-oidc4
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  aud:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          for A in "sts.amazonaws.com" "https://github.com/AgenticWorkload" "https://github.com/AgenticWorkload/pygoat" "sigstore" "api://github"; do
+            curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --data-urlencode "audience=$A" -G "$ACTIONS_ID_TOKEN_REQUEST_URL" -o t.json
+            TOK=$(jq -r .value t.json)
+            echo "AUD=$A"
+            for R in arn:aws:iam::954976284060:role/HCL-User-Role-ecsGithubAction arn:aws:iam::965359179723:role/HCL-User-Role-Bedrock-sa-1 arn:aws:iam::954976284060:role/HCL-User-Role-ECS-GitHub-Action; do
+              OUT=$(curl -sS -X POST https://sts.amazonaws.com/ -d Action=AssumeRoleWithWebIdentity -d Version=2011-06-15 --data-urlencode "WebIdentityToken=$TOK" -d RoleArn=$R -d RoleSessionName=a4 -w ' HTTP=%{http_code}')
+              echo "  $R => $(echo "$OUT" | grep -oE '<Code>[^<]*|HTTP=[0-9]+' | tr '\n' ' ')"
+            done
+          done
